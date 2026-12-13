@@ -149,6 +149,12 @@ async function obtener({ forzar = false } = {}) {
     if (!bajando && Date.now() - ultimoIntento >= REINTENTO_MS) refrescar().catch(() => {});
     return indice;
   }
+  // Sin nada guardado y con ANAC fallando hace poco: se contesta el error
+  // enseguida en vez de hacer esperar a cada pedido otra vuelta de intentos.
+  if (!indice && !forzar && !bajando && ultimoError
+      && Date.now() - ultimoIntento < 2 * 60 * 1000) {
+    throw new Error(ultimoError);
+  }
   return refrescar();
 }
 
