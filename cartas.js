@@ -106,7 +106,10 @@ async function bajarHTML() {
   for (let i = 0; i < REINTENTOS; i++) {
     if (i > 0) await sleep(ESPERA_MS * i);
     try {
+      // Tope de 30 s por intento: sin esto, con ANAC colgada, cada intento
+      // podía tardar minutos.
       const r = await fetch(AD_URL, {
+        signal: AbortSignal.timeout(30_000),
         headers: {
           // Sin esto: 404. Ver el comentario de arriba.
           "X-Requested-With": "XMLHttpRequest",
@@ -197,10 +200,30 @@ function parsear(html) {
 }
 
 /// Devuelve el índice, bajándolo si hace falta. Nunca dos descargas a la vez.
+// POR QUÉ (2026-12-13, Matías: «me parece correcto»): antes, pasado el TTL,
+// el pedido de la app ESPERABA la descarga de ANAC (3 intentos con pausas).
+// Con ais.anac.gob.ar caído la app cortaba por tiempo y no mostraba nada, y
+// como el fallo no se anotaba, cada pedido volvía a intentar. Ahora: si hay
+// algo guardado se devuelve AL INSTANTE y la renovación va por detrás, con
+// un intento cada REINTENTO_MS como mucho. Sólo se espera la descarga si no
+// hay nada guardado (recién arrancado) o con ?forzar=1.
+const REINTENTO_MS = 15 * 60 * 1000;
+let ultimoIntento = 0;
+
 async function obtener({ forzar = false } = {}) {
   const fresco = indice && Date.now() - indiceAt < TTL_MS;
   if (fresco && !forzar) return indice;
+  if (indice && !forzar) {
+    if (!bajando && Date.now() - ultimoIntento >= REINTENTO_MS) refrescar().catch(() => {});
+    return indice;
+  }
+  return refrescar();
+}
+
+/// Baja y parsea de ANAC. Nunca dos descargas a la vez.
+async function refrescar() {
   if (bajando) return bajando;
+  ultimoIntento = Date.now();
 
   bajando = (async () => {
     try {
